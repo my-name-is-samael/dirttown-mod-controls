@@ -1,0 +1,6 @@
+# mod_controls : les textes en français. Mêmes clés que en.txt ; une clé absente reste en anglais.
+mods.title = MODS
+controls.one = %d contrôle
+controls.many = %d contrôles
+none = aucune
+press_a_key = appuyez sur une touche...

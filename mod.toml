@@ -1,0 +1,10 @@
+# Mod Controls: a shared place for mods' keys and gamepad buttons (library, no gameplay on its own).
+name = "Mod Controls"
+version = "1.0.0"
+author = "TontonSamael"
+description = "Library for mods: keys and gamepad buttons with a callback, conflict handling, a MODS section in the Controls page and rows in the controls HUD. Settings are in mod_configs/mod_controls.ini."
+loader = "4.0"
+enabled = true
+game = ["8bc760ee0dcf"]
+needs = ["mod_controls.dll"]
+events = ["frame"]

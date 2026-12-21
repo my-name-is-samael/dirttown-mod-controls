@@ -1,0 +1,6 @@
+# mod_controls: the texts (English). One per line: key = text. \n is a new line. Other languages (fr.txt, de.txt...) use the same keys.
+mods.title = MODS
+controls.one = %d control
+controls.many = %d controls
+none = none
+press_a_key = press a key...
