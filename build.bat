@@ -1,7 +1,7 @@
 @echo off
 rem Builds mod_controls.dll. Without argument the result (DLL, mod.toml, lang\) is in dist\mod_controls\; "build.bat deploy" puts it in the parent folder
 rem (the mod's folder in <Dirt Town>\mods\ when this repository is cloned there as its "src" folder).
-rem Needs Visual Studio's C++ tools (x86-64) and include\modloader.h from the Dirt Town Community Loader SDK (see README.md).
+rem Needs Visual Studio's C++ tools (x86-64) and include\modloader.h from the Dirt Town Mod Loader SDK (see README.md).
 rem If Visual Studio is not in the default place, set VCVARS to the path of its vcvars64.bat first.
 setlocal
 if not defined VCVARS set "VCVARS=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"

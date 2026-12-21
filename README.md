@@ -15,11 +15,11 @@ Because nothing is added to the game's action table, mods cannot break the game'
 you can use: install it when a mod asks for it (Road Works, Simple Sprint) or if you write mods.
 
 ## Requirements
-- **[Dirt Town Community Loader](https://www.nexusmods.com/dirttown/mods/575)** (loader 4.0 or newer) on Dirt Town v0.2.0 (game id `8bc760ee0dcf`).
+- **[Dirt Town Mod Loader](https://www.nexusmods.com/dirttown/mods/87)** (loader 4.1.1 or newer) on Dirt Town v0.2.0 (game id `8bc760ee0dcf`).
 - No other mod.
 
 ## Installation
-1. Install the [Dirt Town Community Loader](https://www.nexusmods.com/dirttown/mods/575) and check that the game starts with it.
+1. Install the [Dirt Town Mod Loader](https://www.nexusmods.com/dirttown/mods/87) and check that the game starts with it.
 2. Copy this folder (`mod_controls`, with its `mod.toml`, DLL and `lang` folder; the `src` folder is only needed to build) into `<Dirt Town>/mods/`.
 3. Start the game. `mods/modloader.log` says what the mod did (its lines start with ` mod_controls:`).
 
@@ -104,7 +104,7 @@ Delete the folder from `<Dirt Town>/mods/`. The settings files in `<Dirt Town>/m
 This repository is meant to live as the `src` folder of the mod's own folder (`<Dirt Town>/mods/mod_controls/src`), but it builds anywhere.
 
 1. Install Visual Studio with the C++ desktop tools (MSVC, x86-64).
-2. Copy **`modloader.h`** from the Dirt Town Community Loader SDK (`sdk/modloader.h` in the loader's package) to `include/modloader.h`:
+2. Copy **`modloader.h`** from the Dirt Town Mod Loader SDK (`sdk/modloader.h` in the loader's package) to `include/modloader.h`:
    the file belongs to the loader and is not part of this repository.
 3. Run `build.bat` (the result is in `dist/mod_controls/`: the DLL, `mod.toml` and `lang/`), or `build.bat deploy` to put it straight in the
    parent folder. If Visual Studio is not in its default place, set the `VCVARS` environment variable to your `vcvars64.bat` first.
