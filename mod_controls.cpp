@@ -1,4 +1,4 @@
-// Mod Controls 1.0.0: shared keys for mods. See mod_controls.h.
+// Mod Controls 1.1.1: shared keys for mods. See mod_controls.h.
 // - MC_Register(control): called by a mod (any thread; the table is locked). Keys come from mod_configs/mod_controls.ini
 //   ("mod.id = Mouse2" for keyboard and mouse, "mod.id.pad = X (tap)" for the gamepad); a control the file does not know is
 //   appended with its defaults and a comment line.
@@ -8,6 +8,7 @@
 // - The game's Controls page gets a "MODS" accordion at the bottom of its list (drawn inside the game's own ImGui window);
 //   the game's controls HUD gets a row per active control.
 #include <windows.h>
+#include <intrin.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -178,7 +179,8 @@ extern "C" __declspec(dllexport) int MC_Register(const MCControl* ci) {
     if (!ci || !ci->mod || !ci->id || !ml) return 0;
     EnterCriticalSection(&g_cs);
     char full[100]; snprintf(full, sizeof full, "%s.%s", ci->mod, ci->id);
-    for (int i = 0; i < g_n; i++) if (Ieq(g_c[i].full, full)) { LeaveCriticalSection(&g_cs); return 1; }   // again: already in
+    for (int i = 0; i < g_n; i++) if (Ieq(g_c[i].full, full)) {   // again: already in. A mod the loader has reloaded brings new callbacks
+        g_c[i].press = ci->on_press; g_c[i].active = ci->is_active; g_c[i].user = ci->user; g_c[i].hud = ci->hud; LeaveCriticalSection(&g_cs); return 1; }
     if (g_n >= MAXC) { LeaveCriticalSection(&g_cs); ml->Log(MOD, "too many controls: %s refused", full); return 0; }
     Ctl* c = &g_c[g_n]; memset(c, 0, sizeof *c);
     ModTitle(ci->mod, c->modTitle, sizeof c->modTitle); strncpy(c->mod, ci->mod, 47); strncpy(c->id, ci->id, 47); strncpy(c->full, full, 99);
@@ -209,14 +211,21 @@ extern "C" __declspec(dllexport) int MC_KeyName(const char* mod, const char* id,
     LeaveCriticalSection(&g_cs); return ok;
 }
 
-// ---- the game's controls HUD (the panel with Set height / Road or pad / Done / Remove a stick while a grade stick is edited)
-// exe+0x131C8A0(rows, label, label_len, std::string* key) adds a row with one key chip (the string is moved from; layout: ptr, len, 16 byte buffer).
-// After the "Done" row (call site +0x132DD99) the active controls get their rows, before "Remove a stick (hold)" (the game sets that
-// last row's hold bar right after adding it).
+// ---- the game's controls HUD (the key widget: tool keys, machine levers, Get off...). One function, exe+0x132F610, builds its row list on its stack
+// (rsp+0xF0: {items, count, capacity}) and draws it. exe+0x131C8A0(rows, label, label_len, std::string* key) adds a row with one key chip (the string
+// is moved from; layout: ptr, len, 16 byte buffer). The active controls are added at two places, so that they show wherever the player is:
+//   on foot      +0x132F93C  call 0x301C0, after the tool's rows and before the general ones (so that the list is not empty when it is drawn)
+//   in a machine +0x13306C9  call 0x13884A0, after the machine's levers and before "Get off"
+// rsp+0x68 at those places is the kind of machine driven, 0 on foot.
 #define RVA_ADDROW 0x131C8A0u
-#define RVA_HUD_SITE 0x132DD99u
+#define RVA_HUD_FOOT 0x132F93Cu
+#define RVA_HUD_FOOT_FN 0x301C0u
+#define RVA_HUD_MACHINE 0x13306C9u
+#define RVA_HUD_MACHINE_FN 0x13884A0u
 typedef void (*AddRowFn)(void* rows, const char* label, size_t len, void* key);
 static AddRowFn g_addRow;
+typedef void* (*PassFn)(void*, void*, void*, void*);
+static PassFn g_origFoot, g_origMachine;
 typedef struct { char* p; size_t n; char buf[16]; } GStr;
 static void ShowKey(const char* spec, char* out, int n) {   // "Up or O" -> "Up"; Mouse2 -> RMB
     char t[96]; strncpy(t, spec, sizeof t - 1); t[sizeof t - 1] = 0; char* o = strstr(t, " or "); if (o) *o = 0;
@@ -225,17 +234,16 @@ static void ShowKey(const char* spec, char* out, int n) {   // "Up or O" -> "Up"
     const char* nm = base; if (Ieq(base, "Mouse1")) nm = "LMB"; else if (Ieq(base, "Mouse2")) nm = "RMB"; else if (Ieq(base, "Mouse3")) nm = "MMB";
     snprintf(out, n, "%s%s", pre, nm);
 }
-static void HudAdd(void* rows, const char* label, size_t len, void* key) {
-    g_addRow(rows, label, len, key);                                   // the game's own "Done" row
+static void HudRows(void* rows) {
     __try {
         EnterCriticalSection(&g_cs);
-        struct { const char* l; char k[24]; } add[8]; int na = 0;
-        for (int i = 0; i < g_n && na < 8; i++) {
-            Ctl* c = &g_c[i]; if (!(c->hud & 1) || !(UsingPad() && c->pad[0] ? c->npc : c->nch)) continue;
+        struct { const char* l; char k[24]; } add[16]; int na = 0; int gamepad = UsingPad();   // a control with no binding on the device in use is not shown
+        for (int i = 0; i < g_n && na < 16; i++) {
+            Ctl* c = &g_c[i]; if (!(c->hud & 1) || !(gamepad ? c->npc : c->nch)) continue;
             int act = 1; if (c->active) { __try { act = c->active(c->user); } __except (EXCEPTION_EXECUTE_HANDLER) { act = 0; } }
             if (!act) continue;
             add[na].l = TR(c->mod, c->label);
-            if (UsingPad() && c->pad[0]) { char t[96]; strncpy(t, c->pad, sizeof t - 1); t[sizeof t - 1] = 0; char* o = strstr(t, " or "); if (o) *o = 0; char* tp = strstr(t, " (tap)"); if (tp) *tp = 0; snprintf(add[na].k, sizeof add[na].k, "%s", t); }
+            if (gamepad) { char t[96]; strncpy(t, c->pad, sizeof t - 1); t[sizeof t - 1] = 0; char* o = strstr(t, " or "); if (o) *o = 0; char* tp = strstr(t, " (tap)"); if (tp) *tp = 0; snprintf(add[na].k, sizeof add[na].k, "%s", t); }
             else ShowKey(c->key, add[na].k, sizeof add[na].k);
             na++;
         }
@@ -245,6 +253,18 @@ static void HudAdd(void* rows, const char* label, size_t len, void* key) {
             g_addRow(rows, add[i].l, strlen(add[i].l), &s);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { static int f; if (!f++) ml->Log(MOD, "fault adding rows to the controls HUD"); }
+}
+static void* HudFoot(void* a, void* b, void* c, void* d) {
+    uint8_t* rsp = (uint8_t*)_AddressOfReturnAddress() + 8;            // the game's rsp at the call
+    void* r = g_origFoot(a, b, c, d);
+    if (!rsp[0x68]) HudRows(rsp + 0xF0);
+    return r;
+}
+static void* HudMachine(void* a, void* b, void* c, void* d) {
+    uint8_t* rsp = (uint8_t*)_AddressOfReturnAddress() + 8;
+    void* r = g_origMachine(a, b, c, d);
+    if (rsp[0x68]) HudRows(rsp + 0xF0);
+    return r;
 }
 
 // ---- rebinding from the Controls page
@@ -399,7 +419,7 @@ static void Accordion(void) {
     ImVec2 ds = ImGui::GetIO().DisplaySize; I18_Tr(MOD, ""); const float S = i18_ui > 0.1f ? i18_ui : ((g_S > 0.1f && g_S != 1.0f) ? g_S : (ds.y > 100 ? ds.y / 1080.0f : 1.0f));   // the game's UI scale (ui_scale in its settings, 100 = 1.0)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 ink = IM_COL32(43, 33, 23, 255), soft = IM_COL32(112, 102, 82, 255), faint = IM_COL32(150, 138, 110, 255), red = IM_COL32(179, 58, 43, 255);
-    const ImU32 fill = IM_COL32(238, 229, 196, 255), fillHot = IM_COL32(232, 222, 186, 255), line = IM_COL32(197, 183, 144, 255), rule = IM_COL32(222, 211, 178, 255), under = IM_COL32(181, 166, 127, 255);
+    const ImU32 fill = IM_COL32(238, 229, 196, 255), line = IM_COL32(197, 183, 144, 255), rule = IM_COL32(222, 211, 178, 255), under = IM_COL32(181, 166, 127, 255);
     ImVec2 p0 = ImGui::GetCursorScreenPos(); const float W = ImGui::GetContentRegionAvail().x;
     p0.y += 10 * S; const float H = 46 * S;
     ImGui::SetCursorScreenPos(p0);
@@ -421,7 +441,7 @@ static void Accordion(void) {
         }
         bodyH += 4 * S;
     }
-    dl->AddRectFilled(p0, ImVec2(p0.x + W, p0.y + H + bodyH), hot && !g_open ? fillHot : fill);
+    dl->AddRectFilled(p0, ImVec2(p0.x + W, p0.y + H + bodyH), fill);
     dl->AddRect(p0, ImVec2(p0.x + W, p0.y + H + bodyH), line, 0, 0, 2.0f);
     float ax = p0.x + 24 * S, ay = p0.y + H * 0.5f, r = 3.6f * S;
     if (g_open) dl->AddTriangleFilled(ImVec2(ax - r, ay - r * 0.5f), ImVec2(ax + r, ay - r * 0.5f), ImVec2(ax, ay + r * 0.8f), ink);
@@ -435,10 +455,11 @@ static void Accordion(void) {
     tx += g_fReg->CalcTextSizeA(csz, 1e9f, 0, cnt).x + 16 * S;
     if (!g_open && g_fMono) {   // the summary line the game's headers have
         char sum[400] = ""; for (int i = 0; i < g_n; i++) { char k[160]; snprintf(k, sizeof k, "%s%s %s", i ? "   ·   " : "", TR(g_c[i].mod, g_c[i].label), g_c[i].key[0] ? g_c[i].key : TR(MOD, "none")); strncat(sum, k, sizeof sum - strlen(sum) - 1); }
-        dl->PushClipRect(ImVec2(tx, p0.y), ImVec2(p0.x + W - 8 * S, p0.y + H), true);
+        dl->PushClipRect(ImVec2(tx, p0.y), ImVec2(p0.x + W - 15 * S, p0.y + H), true);
         dl->AddText(g_fMono, msz, ImVec2(tx, ay - msz * 0.5f + 2 * S), soft, sum);
         dl->PopClipRect();
     }
+    if (hot) dl->AddRect(ImVec2(p0.x + 14 * S, p0.y + 4.4f * S), ImVec2(p0.x + W - 14 * S, p0.y + H - 4.4f * S), red, 0, 0, 2.4f * S);   // hovered: the red frame of the game's own headers
     float y = p0.y + H;
     if (g_open) {
         char lastCat[48] = ""; ImFont* kf = g_fMono ? g_fMono : g_fReg; const float ksz = 14.7f * S, hit = 22 * S;
@@ -558,10 +579,12 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID r) {
     snprintf(g_cachePath, sizeof g_cachePath, "%s\\mods\\mod_controls\\imgui_cache.txt", exe); LoadCache();
     ml->Subscribe(MOD, ML_FRAME, (void*)&OnFrame);
     if (ml->version >= 3 && ml->game_id && !strcmp(ml->game_id, "8bc760ee0dcf")) {
-        if (ml->HookCall(MOD, RVA_HUD_SITE, RVA_ADDROW, (void*)&HudAdd, (void**)&g_addRow) && g_addRow) ml->Log(MOD, "controls HUD hook in (+0x%X)", RVA_HUD_SITE);
-        else { g_addRow = 0; ml->Log(MOD, "controls HUD hook NOT in: no HUD rows"); }
+        g_addRow = (AddRowFn)((uint8_t*)ml->game + RVA_ADDROW);
+        int hf = ml->HookCall(MOD, RVA_HUD_FOOT, RVA_HUD_FOOT_FN, (void*)&HudFoot, (void**)&g_origFoot) && g_origFoot;
+        int hm = ml->HookCall(MOD, RVA_HUD_MACHINE, RVA_HUD_MACHINE_FN, (void*)&HudMachine, (void**)&g_origMachine) && g_origMachine;
+        ml->Log(MOD, "controls HUD hooks: on foot %s, in a machine %s", hf ? "in" : "NOT in", hm ? "in" : "NOT in");
         if (ml->HookCall(MOD, 0x12A557Cu, 0x19C4140u, (void*)&FooterHook, (void**)&g_footerOrig) && g_footerOrig) ml->Log(MOD, "controls page hook in (before the footer, +0x12A557C)"); else { g_footerOrig = 0; ml->Log(MOD, "controls page hook NOT in: no MODS accordion"); }
     } else ml->Log(MOD, "not the known game build: no HUD rows, no accordion");
-    ml->Log(MOD, "1.0.0 ready; keys in %s%s", g_path, g_cacheOk ? (g_cacheBuiltin ? "; ImGui addresses for the main menu: the built-in ones" : "; ImGui cache for the main menu found") : "");
+    ml->Log(MOD, "1.1.1 ready; keys in %s%s", g_path, g_cacheOk ? (g_cacheBuiltin ? "; ImGui addresses for the main menu: the built-in ones" : "; ImGui cache for the main menu found") : "");
     return TRUE;
 }

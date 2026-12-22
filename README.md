@@ -5,7 +5,7 @@ A mod registers a control (name, default key, callback); Mod Controls reads the 
 and shows the control to the player:
 
 - in the game's **Controls** page, in a **MODS** accordion at the end of the list, grouped by mod, where you can rebind it;
-- in the game's **controls HUD** (for now the grade-stick panel), as a row for each control that is active right now.
+- in the game's **controls HUD** (the key widget), as a row for each control that is active right now, on foot or in a machine.
 
 ![The MODS accordion at the end of the game's Controls page, with the controls of Road Works and Simple Sprint](assets/preview.webp)
 
@@ -47,7 +47,7 @@ road_works.grade_reset.pad = X (tap)
 **HUD.** The HUD row shows the key, or the gamepad button when the gamepad was the last device you used.
 
 ## For mod authors
-Copy [`include/mod_controls.h`](include/mod_controls.h). The library is found at run time by name (no linking); if it is not installed
+Copy [`include/mod_controls.h`](include/mod_controls.h). The library is found at run time (no linking); if it is not installed
 the calls return 0.
 
 ```c
@@ -61,7 +61,7 @@ static MCControl c = { "road_works",                 /* your mod's folder name *
                        "ON FOOT",                    /* category */
                        "Mouse2",                     /* default key ("none" for none) */
                        GradeReset, CanReset, 0,      /* on_press, is_active (0 = always), user */
-                       1,                            /* hud: 1 = the grade-stick panel, 0 = nowhere */
+                       1,                            /* hud: 1 = a row in the controls HUD while active, 0 = not shown */
                        "X (tap)" };                  /* default gamepad button, or 0 */
 
 if (!done) done = MC_Register(&c);   /* each frame or in a short thread, until it returns 1 */
@@ -75,7 +75,7 @@ if (!done) done = MC_Register(&c);   /* each frame or in a short thread, until i
 - Up to **128 controls**, **4 keys** per control and column.
 - The gamepad is read through **XInput** only (Xbox-style pads and anything Steam/XInput-wrapped); other APIs are not read.
 - Keys fire only while the game's window is in front.
-- The HUD rows exist for the grade-stick panel only (`hud = 1`); other panels are not hooked yet.
+- A control appears in the controls HUD only if it sets `hud = 1` and has a key bound; the HUD shows at most 16 mod rows.
 - The accordion is drawn in the game's ImGui window and follows the game's UI scale (`ui_scale`); it is only drawn on the Controls page.
 - Mod controls are not part of the game's own action table: they are not listed in the game's own binding sections or action wheel, and the game's bindings are never changed.
 
